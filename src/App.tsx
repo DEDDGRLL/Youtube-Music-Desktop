@@ -7,6 +7,8 @@ import PlayerBar from './components/PlayerBar';
 import QueuePanel from './components/QueuePanel';
 import SearchBox from './components/SearchBox';
 import SettingsView from './components/SettingsView';
+import WrappedBanner from './components/WrappedBanner';
+import WrappedStory from './components/WrappedStory';
 import StatsView from './components/StatsView';
 import TrackMenu, { type MenuTarget } from './components/TrackMenu';
 import SignIn from './components/SignIn';
@@ -43,6 +45,7 @@ export default function App() {
   const view = stack[stack.length - 1];
   const [nowOpen, setNowOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -189,7 +192,7 @@ export default function App() {
         </header>
 
         <div className="content" ref={contentRef}>
-          {view.name === 'home' && <HomeView onOpen={open} onPlay={play} />}
+          {view.name === 'home' && <HomeView onOpen={open} onPlay={play} onWrapped={() => setWrappedOpen(true)} />}
           {view.name === 'search' && (
             <SearchView
               key={view.query} query={view.query} type={view.type ?? 'all'} onOpen={open} onPlay={play}
@@ -224,6 +227,7 @@ export default function App() {
         </div>
       </div>
 
+      {wrappedOpen && <WrappedStory onClose={() => setWrappedOpen(false)} onSaved={refreshPlaylists} />}
       {notice && <div className="toast" role="status">{notice}</div>}
       {menu && <TrackMenu menu={menu} onClose={() => setMenu(null)} onChanged={playlistsChanged} />}
       {dialog && (
@@ -268,10 +272,14 @@ function BrowseView({ browseId, params, title, onBrowse, ...h }: Handlers & {
   );
 }
 
-function HomeView(h: Handlers) {
+function HomeView({ onWrapped, ...h }: Handlers & { onWrapped: () => void }) {
   const { data, error } = useAsync<Shelf[]>(() => ytm.homeFeed(), []);
-  if (!data) return <Status error={error} />;
-  return <>{data.map((s, i) => <ShelfRow key={i} shelf={s} {...h} />)}</>;
+  return (
+    <>
+      <WrappedBanner onOpen={onWrapped} />
+      {!data ? <Status error={error} /> : data.map((s, i) => <ShelfRow key={i} shelf={s} {...h} />)}
+    </>
+  );
 }
 
 const SEARCH_TABS: { type: SearchType; label: string }[] = [

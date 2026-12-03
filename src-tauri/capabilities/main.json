@@ -25,7 +25,10 @@
         { "url": "https://*.googleapis.com/*" },
         { "url": "https://lrclib.net/*" },
         { "url": "https://api.github.com/*" },
-        { "url": "https://api.listenbrainz.org/*" }
+        { "url": "https://api.listenbrainz.org/*" },
+        { "url": "https://*.googleusercontent.com/*" },
+        { "url": "https://*.ggpht.com/*" },
+        { "url": "https://i.ytimg.com/*" }
       ]
     }
   ]
