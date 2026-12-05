@@ -86,31 +86,6 @@ npm run tauri build    # build the installer
 
 The installer appears in `src-tauri/target/release/bundle/nsis/`. The first build takes a few minutes while Rust compiles.
 
-### Releasing a new version
-
-The version number lives in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`. The app shows the one in `tauri.conf.json`, and the update checker compares it with your latest GitHub release, so all of them must match the release tag. One command updates them together:
-
-```bash
-npm run bump 0.2.0
-git add .
-git commit -m "Release v0.2.0"
-git tag v0.2.0
-git push
-git push origin v0.2.0
-```
-
-Then open **Releases** on GitHub and **publish the draft** the build creates. The update checker only sees published releases, never drafts. Use plain numbers like `0.2.0` for versions and `v0.2.0` for the tag, with no suffixes such as `-beta`.
-
-### Publishing a release
-
-The included GitHub Action builds the Windows installer whenever you push a version tag:
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Open the **Actions** tab to watch the build, then publish the draft under **Releases**.
 
 ## How it works
 
