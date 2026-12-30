@@ -17,6 +17,13 @@ fn main() {
             "open_link",
             "check_update",
             "install_update",
+            "history_add",
+            "history_since",
+            "history_recent",
+            "history_count",
+            "history_clear",
+            "history_imported",
+            "history_import",
         ])),
     )
     .expect("failed to run tauri-build");

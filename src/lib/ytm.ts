@@ -1,4 +1,4 @@
-import { Innertube } from 'youtubei.js/web';
+import { Innertube, Parser } from 'youtubei.js/web';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import type { Artist, Collection, Item, Shelf, Track } from '../types';
 
@@ -91,11 +91,134 @@ export const playlistIdOf = (id: string) => (id.startsWith('VL') ? id.slice(2) :
 
 // ---------- public data API ----------
 
+/**
+ * The Home page. YouTube Music keeps adding new kinds of shelf (the "Listen again" grid, for one),
+ * and youtubei.js refuses the whole page when it meets one it doesn't know. So the page is read
+ * here, one shelf at a time: a shelf that can't be read is skipped instead of breaking the rest.
+ */
 export async function homeFeed(): Promise<Shelf[]> {
+  try {
+    const shelves = await homeFeedTolerant();
+    if (shelves.length) return shelves;
+  } catch (e) {
+    console.warn('[home] reading the page directly failed, trying youtubei.js', e);
+  }
   const feed: any = await api().getHomeFeed();
   return (feed.sections ?? [])
     .map((s: any) => ({ title: text(s.header?.title), items: items(s.contents) }))
     .filter((s: Shelf) => s.items.length);
+}
+
+async function homeFeedTolerant(): Promise<Shelf[]> {
+  if (!yt) throw new Error('Not connected');
+  const res: any = await yt.actions.execute('/browse', { browseId: 'FEmusic_home', client: 'YTMUSIC' });
+  const tabs: any[] = res?.data?.contents?.singleColumnBrowseResultsRenderer?.tabs ?? [];
+  const tab = tabs.find((t) => t?.tabRenderer?.selected) ?? tabs[0];
+  const sections: any[] = tab?.tabRenderer?.content?.sectionListRenderer?.contents ?? [];
+  const out: Shelf[] = [];
+  for (const sec of sections) {
+    try {
+      const shelf = readShelf(sec);
+      if (shelf?.items.length) out.push(shelf);
+    } catch (e) {
+      console.warn('[home] skipped a shelf it could not read:', Object.keys(sec ?? {})[0], e);
+    }
+  }
+  return out;
+}
+
+/** Plain text from any of YouTube's text shapes: runs, simpleText, or the newer `content`. */
+function rawText(t: any): string {
+  if (!t) return '';
+  if (typeof t === 'string') return t;
+  if (Array.isArray(t.runs)) return t.runs.map((r: any) => r?.text ?? '').join('');
+  return t.simpleText ?? t.content ?? t.text ?? '';
+}
+
+/** Depth-first search through raw JSON; `visit` returns true to stop going deeper there. */
+function walk(node: any, visit: (key: string, value: any) => boolean | void, key = '') {
+  if (!node || typeof node !== 'object') return;
+  if (visit(key, node)) return;
+  for (const [k, v] of Object.entries(node)) walk(v, visit, k);
+}
+
+const ITEM_RENDERERS = new Set(['musicTwoRowItemRenderer', 'musicResponsiveListItemRenderer', 'musicMultiRowListItemRenderer']);
+
+function readShelf(sec: any): Shelf | null {
+  const kind = Object.keys(sec ?? {})[0];
+  const body = sec?.[kind];
+  if (!body || typeof body !== 'object') return null;
+
+  // the title lives in the header, whatever the header is called this month
+  let title = '';
+  for (const [k, v] of Object.entries(body)) {
+    if (!/header/i.test(k)) continue;
+    walk(v, (key, val) => {
+      if (title) return true;
+      if (key === 'title' || key === 'strapline') {
+        const t = rawText(val);
+        if (t && key === 'title') title = t;
+        return true;
+      }
+    });
+    if (title) break;
+  }
+
+  // items: the familiar renderers go through youtubei.js as before
+  const found: Item[] = [];
+  walk(body, (key, val) => {
+    if (/header/i.test(key)) return true;
+    if (ITEM_RENDERERS.has(key)) {
+      try {
+        const node: any = Parser.parseItem({ [key]: val } as any);
+        const item = toItem(node);
+        if (item) found.push(item);
+      } catch { /* a single odd item doesn't matter */ }
+      return true;
+    }
+  });
+  if (found.length) return { title, items: found };
+
+  // newer layouts (view models) aren't parsed by youtubei.js yet: pick out anything with a title,
+  // a picture and somewhere to go
+  walk(body, (key, val) => {
+    if (/header/i.test(key)) return true;
+    if (Array.isArray(val) || !('title' in val)) return;
+    const item = itemFromRaw(val);
+    if (item) { found.push(item); return true; }
+  });
+  return { title, items: found };
+}
+
+function itemFromRaw(o: any): Item | null {
+  const title = rawText(o.title);
+  if (!title) return null;
+  let videoId = '', browseId = '', pageType = '', image = '';
+  walk(o, (key, val) => {
+    if (key === 'watchEndpoint' && !videoId && val.videoId) videoId = val.videoId;
+    if (key === 'browseEndpoint' && !browseId && val.browseId) {
+      browseId = val.browseId;
+      pageType = val.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType ?? '';
+    }
+    if (!image && Array.isArray(val?.thumbnails) && val.thumbnails.length) image = val.thumbnails[val.thumbnails.length - 1].url ?? '';
+    if (!image && Array.isArray(val?.sources) && val.sources.length) image = val.sources[val.sources.length - 1].url ?? '';
+  });
+  const subtitle = rawText(o.subtitle);
+  if (videoId) {
+    // subtitles read like "Song • Artist • 1.2M plays": drop the leading kind of thing
+    const parts = subtitle.split(' • ').map((x) => x.trim()).filter(Boolean);
+    if (/^(song|video|single|ep|album|playlist|episode)$/i.test(parts[0] ?? '')) parts.shift();
+    return { kind: 'track', id: videoId, title, artist: parts[0] ?? '', artists: [], thumb: image };
+  }
+  if (browseId) {
+    const kind: Collection['kind'] | null =
+      /ARTIST/.test(pageType) || browseId.startsWith('UC') ? 'artist'
+      : /ALBUM/.test(pageType) || browseId.startsWith('MPRE') ? 'album'
+      : /PLAYLIST/.test(pageType) || /^(VL|PL|RD|OLAK)/.test(browseId) ? 'playlist'
+      : null;
+    if (kind) return { kind, id: browseId, title, subtitle, thumb: image };
+  }
+  return null;
 }
 
 /** Search everything, or narrow it to one kind of result (songs, albums, artists, playlists). */

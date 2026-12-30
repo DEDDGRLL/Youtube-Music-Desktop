@@ -18,6 +18,13 @@
     "allow-open-link",
     "allow-check-update",
     "allow-install-update",
+    "allow-history-add",
+    "allow-history-since",
+    "allow-history-recent",
+    "allow-history-count",
+    "allow-history-clear",
+    "allow-history-imported",
+    "allow-history-import",
     {
       "identifier": "http:default",
       "allow": [

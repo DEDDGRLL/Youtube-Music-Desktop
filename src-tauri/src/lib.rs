@@ -1,4 +1,5 @@
 mod discord;
+mod history;
 mod media;
 mod settings;
 mod update;
@@ -407,7 +408,8 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            player_state, player_call, get_cookies, show_login, hide_login, sign_out, show_player, get_settings, set_settings, toggle_mini, show_main_window, open_link, update::check_update, update::install_update
+            player_state, player_call, get_cookies, show_login, hide_login, sign_out, show_player, get_settings, set_settings, toggle_mini, show_main_window, open_link, update::check_update, update::install_update,
+            history::history_add, history::history_since, history::history_recent, history::history_count, history::history_clear, history::history_imported, history::history_import
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -431,6 +433,7 @@ pub fn run() {
             let settings = settings::load(app.handle());
             app.manage(SettingsState(Mutex::new(settings.clone())));
             app.manage(Discord::default());
+            app.manage(history::HistoryLock::default());
             app.manage(Media::default());
             app.manage(Keybinds(Mutex::new(Vec::new())));
 
